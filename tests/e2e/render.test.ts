@@ -312,6 +312,25 @@ describe('render (Chromium)', () => {
     expect(readFileSync(n.text, 'utf8')).toMatch(/^\[0:0\d\] The app loads…\n\[0:\d\d\] Save it\n$/);
   });
 
+  it.runIf(!!findFfmpeg())('the scorecard: each MP4 measured after it is written (sound in sync, levelled, text size); a GIF has none', async () => {
+    const voice = async (text: string) => {
+      const ms = text.startsWith('The app') ? 3000 : 600;
+      return { pcm: Int16Array.from({ length: (ms * 24000) / 1000 }, (_, i) => Math.round(9000 * Math.sin((2 * Math.PI * 440 * i) / 24000))), sampleRate: 24000 };
+    };
+    const r = await render({ trace: join(FIX, 'show.trace.json'), url: `${base}/app.html`, out: [{ file: join(out, 'scored.mp4'), fps: 24 }, { file: join(out, 'scored.gif'), fps: 10 }], voice, titleCard: true });
+    const sc = r.outputs[0].score!;
+    const by = Object.fromEntries(sc.checks.map((c) => [c.id, c]));
+    expect(Object.keys(by)).toEqual(['scenes', 'sync', 'moving', 'smooth', 'text', 'loudness']);
+    expect(by.sync).toMatchObject({ ok: true });
+    expect(by.loudness).toMatchObject({ ok: true });
+    expect(by.scenes).toMatchObject({ ok: true });
+    expect(by.text.value).toBeGreaterThan(8);
+    expect(r.outputs[1].score).toBeUndefined();
+    // Off when asked.
+    const off = await render({ trace: join(FIX, 'show.trace.json'), url: `${base}/app.html`, out: [join(out, 'unscored.mp4')], score: false });
+    expect(off.outputs[0].score).toBeUndefined();
+  });
+
   it.runIf(!!findFfmpeg())('narration through the CLI: a voice file and a script; a line far too long fails --voice-strict', async () => {
     const voice = join(out, 'tone-voice.mjs');
     writeFileSync(voice, `export default async (text) => ({ pcm: Int16Array.from({ length: (text.includes('LONG') ? 9000 : 500) * 24 }, (_, i) => Math.round(8000 * Math.sin(i / 4))), sampleRate: 24000 });`);

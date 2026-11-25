@@ -45,6 +45,8 @@ import type { RefuseSpec } from './refuse';
 import type { Ai, QaFlag, QaFrame } from './ai';
 import { resize } from './image';
 import type { Cue } from './vtt';
+import { loudnessCheck, measureMp4, movingCheck, scenesCheck, scorecardOf, smoothCheck, syncCheck, textCheck } from './score';
+import type { Scorecard } from './score';
 
 export type OutFormat = 'gif' | 'mp4';
 
@@ -146,10 +148,12 @@ export interface RenderOptions {
   repair?: boolean;
   /** With repair and ai: send a screenshot of the stalled page too. */
   repairVision?: boolean;
+  /** Measure each MP4 after it is written (score.ts): its scorecard is on its output. Default true. */
+  score?: boolean;
 }
 
 /** What finish() takes besides the capture: the composing options, with the cards resolved. */
-export type FinishOptions = Pick<RenderOptions, 'cuts' | 'timeline' | 'frame' | 'background' | 'camera' | 'captions' | 'captionsAt' | 'poster' | 'canvas' | 'fill' | 'watermark'> & {
+export type FinishOptions = Pick<RenderOptions, 'cuts' | 'timeline' | 'frame' | 'background' | 'camera' | 'captions' | 'captionsAt' | 'poster' | 'canvas' | 'fill' | 'watermark' | 'score'> & {
   cards?: { title?: CardOptions; end?: CardOptions };
   /** Check frames with this AI (the steps give it context). */
   qa?: { ai: Ai; title?: string; steps: Array<{ n: number; type: string; say?: string }> };
@@ -159,7 +163,11 @@ export type FinishOptions = Pick<RenderOptions, 'cuts' | 'timeline' | 'frame' | 
   narration?: { lines: Map<number, { text: string; audio: Pcm }>; strict?: boolean; out?: string };
 };
 
-export interface RenderOutput { file: string; format: OutFormat; width: number; height: number; fps: number; frames: number; bytes: number; durationMs: number }
+export interface RenderOutput {
+  file: string; format: OutFormat; width: number; height: number; fps: number; frames: number; bytes: number; durationMs: number;
+  /** An MP4's scorecard: what code measured on it (score.ts). */
+  score?: Scorecard;
+}
 
 export interface RenderResult {
   /** Length of the video: after cuts, with any cards. */
@@ -505,7 +513,17 @@ export async function finish(cap: Capture, outs: Array<OutSpec & { format: OutFo
           if (narr.out && !wav) { mkdirSync(dirname(narr.out) || '.', { recursive: true }); writeFileSync(narr.out, toWav(track, TRACK_RATE)); wav = narr.out; }
         }
         await encodeMp4(all(), { file: out.file, fps, width: layout.width, height: layout.height, ...(audio ? { audio } : {}) });
-        outputs.push({ file: out.file, format: 'mp4', width: layout.width, height: layout.height, fps, frames: total, bytes: readFileSync(out.file).length, durationMs: Math.round((total * 1000) / fps) });
+        const score = o.score !== false ? await scoreOf(out.file, fps, {
+          audio: !!audio, lines: said?.lines ?? [], titleMs, total: (total * 1000) / fps, segs, events: cap.events, page, stamps,
+          // The app's body text as this size shows it: CSS px × capture scale × output px a capture px, where the camera is.
+          text: cap.events.flatMap((e) => {
+            const t = e.type === 'step' && e.text ? outputAt(segs, e.t) : null;
+            if (t === null || !e.text) return [];
+            const rect = cam ? cam(t + 400) : full;
+            return [(e.text * scale * layout.content.w) / rect.w];
+          }),
+        }).catch((e) => { warnings.push(`${out.file}: not measured (${(e as Error).message})`); return undefined; }) : undefined;
+        outputs.push({ file: out.file, format: 'mp4', width: layout.width, height: layout.height, fps, frames: total, bytes: readFileSync(out.file).length, durationMs: Math.round((total * 1000) / fps), ...(score ? { score } : {}) });
       }
 
       if (n === 0 && o.poster) {
@@ -582,6 +600,34 @@ export async function finish(cap: Capture, outs: Array<OutSpec & { format: OutFo
     writeFileSync(o.timeline, JSON.stringify(result, null, 2));
   }
   return result;
+}
+
+/** An encoded MP4's scorecard: ffmpeg reads the file, the timeline says where things were meant to be. */
+async function scoreOf(file: string, fps: number, o: {
+  audio: boolean; lines: PlannedLine[]; titleMs: number; total: number; segs: Segment[]; events: TimelineEvent[];
+  page: (src: number) => string; stamps: number[]; text: number[];
+}): Promise<Scorecard> {
+  const bin = findFfmpeg();
+  if (!bin) throw new Error(FFMPEG_MISSING);
+  const m = await measureMp4(bin, file, fps, { audio: o.audio });
+  const lines = o.audio ? o.lines : [];
+  // Cards are still by design: the title card, the cards between scenes, the end card.
+  const cards = [{ from: 0, to: o.titleMs }];
+  let at = o.titleMs;
+  for (const s of o.segs) {
+    const len = s.hold ? s.hold : s.to - s.from;
+    if (s.card !== undefined) cards.push({ from: at, to: at + len });
+    at += len;
+  }
+  cards.push({ from: at, to: o.total });
+  return scorecardOf([
+    scenesCheck(lines, o.events, o.segs, o.page),
+    syncCheck(lines.map((l) => ({ index: l.index, start: l.start + o.titleMs })), m),
+    movingCheck(m.stills, lines.map((l) => ({ from: l.start + o.titleMs, to: l.start + o.titleMs + l.ms })), cards),
+    smoothCheck(o.stamps, o.segs),
+    textCheck(o.text),
+    loudnessCheck(m, o.audio),
+  ]);
 }
 
 /** Chapters named by the AI: each starts when its step acts (steps that were cut or never played are skipped). */

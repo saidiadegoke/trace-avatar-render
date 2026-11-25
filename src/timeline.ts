@@ -20,6 +20,8 @@ export interface TimelineEvent {
   rect?: { x: number; y: number; w: number; h: number };
   /** step: its words. */
   say?: string;
+  /** step: the page's body text size then (CSS px), for the scorecard. */
+  text?: number;
 }
 
 export interface Span { from: number; to: number; phase: Phase }

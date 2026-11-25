@@ -96,6 +96,29 @@ function bootstrap(cfg: BootConfig) {
   let c: any = null;
   let started = false;
   w.__taPlay = () => { started = true; send({ type: 'play' }); c?.play(); };
+  // The page's body text size (CSS px): the median over the visible text, by characters (the scorecard's check 6).
+  const textPx = (): number | undefined => {
+    if (!document.body) return undefined;
+    const sizes: Array<[number, number]> = [];
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let total = 0;
+    for (let n = walk.nextNode(), k = 0; n && k < 4000; n = walk.nextNode(), k += 1) {
+      const chars = (n.textContent ?? '').trim().length;
+      const el = n.parentElement;
+      if (chars < 3 || !el) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height === 0 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+      const st = getComputedStyle(el);
+      if (st.visibility === 'hidden' || Number(st.opacity) === 0) continue;
+      sizes.push([parseFloat(st.fontSize), chars]);
+      total += chars;
+    }
+    if (!total) return undefined;
+    sizes.sort((a, b) => a[0] - b[0]);
+    let seen = 0;
+    for (const [px, chars] of sizes) { seen += chars; if (seen * 2 >= total) return px; }
+    return undefined;
+  };
   addEventListener('pagehide', () => send({ type: 'unload' }));
   const go = () => {
     const style = document.createElement('style');
@@ -129,6 +152,7 @@ function bootstrap(cfg: BootConfig) {
         type: 'step', index: e.index, stepType: e.step.type,
         ...(r && r.width + r.height > 0 ? { rect: { x: r.x, y: r.y, w: r.width, h: r.height } } : {}),
         ...(typeof e.step.say === 'string' && e.step.say.trim() ? { say: e.step.say } : {}),
+        ...(() => { try { const px = textPx(); return px ? { text: px } : {}; } catch { return {}; } })(),
       });
     });
     c.on('stalled', (e: any) => {

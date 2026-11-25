@@ -31,6 +31,8 @@ import type { OutFormat } from './render';
 import { voiceOf } from './voice';
 import { checkVideo, cuesOf } from './check';
 import type { CheckResult } from './check';
+import { checkLines } from './score';
+import type { Scorecard } from './score';
 import type { BlurSpec } from './blur';
 import type { RefuseSpec } from './refuse';
 import type { Ai } from 'trace-avatar/assist';
@@ -368,6 +370,8 @@ export interface Made {
   narrated: boolean; video: string; look: string; at: string;
   /** What the check found (STUDIO_V3 §4), when make was given an AI to check with. */
   check?: CheckResult;
+  /** Each MP4's scorecard by its file key (mp4@16:9 …): what code measured, then the check's two lines. */
+  scores?: Record<string, Scorecard>;
 }
 
 export interface MakeOptions {
@@ -498,6 +502,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
         await resetFor(c.app, v.reset ?? {});
         let width: number | undefined; let height: number | undefined; let seconds: number | undefined; let spoke = false;
         let said: string[] = [];
+        let scored: Array<Scorecard | undefined> = [];
         if (v.director) {
           const res = await direct({
             id: r.id, script: v.director, url: c.app.url, page: v.page ?? '/', appName: c.app.name ?? '',
@@ -520,6 +525,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
             log,
           });
           ({ width, height } = res.outputs[0]);
+          scored = res.outputs.map((x) => x.score);
           seconds = Math.round(res.durationMs / 100) / 10;
           spoke = res.narrated;
           for (const w of res.warnings ?? []) log(`${r.id}: ${w}`);
@@ -549,6 +555,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
           const res = await render({ ...p.options, ...(speak ? { voice: voice! } : {}), ...(v.blur ? { autoBlur: v.blur } : {}), ...(v.refuse ? { refuse: v.refuse } : {}) });
           said = ((g.trace.steps ?? []) as Array<{ say?: string }>).map((st) => String(st.say ?? '').trim()).filter(Boolean);
           ({ width, height } = res.outputs[0]);
+          scored = res.outputs.map((x) => x.score);
           seconds = Math.round(res.durationMs / 100) / 10;
           spoke = !!res.narration?.lines.length;
           for (const w of res.warnings ?? []) log(`${r.id}: ${w}`);
@@ -567,7 +574,10 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
           check = await checkVideo({ ai: o.check, file: join(c.out, mp4.name), seconds, ffmpeg: findFfmpeg()!, ...(v.title ? { title: v.title } : {}), lines: said, cues });
           log(`${r.id}: checked ${check.frames} frame(s): ${check.flags.length || check.blank.length ? [...check.flags.map((f) => `${f.kind} at ${(f.at / 1000).toFixed(1)} s (${f.note})`), ...check.blank.map((t) => `blank at ${t} s`)].join('; ') : 'nothing found'}`);
         }
-        made[r.id] = { files, width, height, seconds, narrated: spoke, video: v.id, look: r.look, at: new Date().toISOString(), ...(check ? { check } : {}) };
+        // The scorecard (FUNDAMENTALS §2): each MP4's measures, and the check's findings (one check for every size).
+        const scores: Record<string, Scorecard> = {};
+        outs.forEach((x, k) => { const sc = scored[k]; if (sc) scores[x.key] = { ...sc, checks: [...sc.checks, ...checkLines(check)] }; });
+        made[r.id] = { files, width, height, seconds, narrated: spoke, video: v.id, look: r.look, at: new Date().toISOString(), ...(check ? { check } : {}), ...(Object.keys(scores).length ? { scores } : {}) };
         writeFileSync(manifest, `${JSON.stringify(made, null, 2)}\n`);
         log(`${r.id}: ✓ ${Object.values(files).join(', ')}`);
         progress.done(r.id);

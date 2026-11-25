@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.10
+
+- **The scorecard:** each MP4 is measured after it is written, and `outputs[n].score` says what code found:
+  each line on its own step's page, the sound in sync (each line heard within 300 ms of its place, the sound the
+  picture's length ±50 ms), no still picture over 3 s under a line (cards aside), no jumps over 200 ms while things
+  move, the app's body text size in that output (14 px reads well), and loudness (−16 LUFS ±1, peaks ≤ −1 dBTP).
+  ffmpeg reads the file (ebur128, silencedetect, freezedetect); no AI. `score: false` skips it. A campaign keeps
+  each size's scorecard in made.json (`scores`), with the frames check's findings added (`checkLines`).
+- Each step event carries the page's body text size (`text`, CSS px).
+
 ## 0.2.9
 
 - **A zoom per shape:** `camera` (and a brand's `camera`) takes `{ zoom, shapes: { "1:1": 1.8, "9:16": 1.2 } }`: each

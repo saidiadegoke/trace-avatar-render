@@ -49,3 +49,5 @@ export { checkVideo, checkTimes, cuesOf, frameLabel, isBlank } from './check';
 export type { CheckResult, SaidCue } from './check';
 export { refuseScript, isPayment, PAYMENT_PATH } from './refuse';
 export type { RefuseSpec } from './refuse';
+export { checkLines, loudnessCheck, measureMp4, movingCheck, parseMeasure, scenesCheck, scorecardOf, smoothCheck, syncCheck, textCheck } from './score';
+export type { Measure, ScoreCheck, ScoreId, Scorecard } from './score';
