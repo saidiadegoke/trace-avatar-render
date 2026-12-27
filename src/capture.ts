@@ -68,6 +68,8 @@ export interface Capture {
   viewport?: { w: number; h: number; scale: number };
   /** Each page's title, by path. */
   titles?: Record<string, string>;
+  /** When the cursor or the page was moving (epoch ms), as the page saw it. */
+  moving?: Array<{ from: number; to: number }>;
   events: TimelineEvent[];
   /** When the guide started and when capture stopped (wall ms). */
   playAt: number;
@@ -119,7 +121,27 @@ function bootstrap(cfg: BootConfig) {
     for (const [px, chars] of sizes) { seen += chars; if (seen * 2 >= total) return px; }
     return undefined;
   };
-  addEventListener('pagehide', () => send({ type: 'unload' }));
+  // When the cursor or the page is really moving, as the page itself sees it: a pause sends no frames either, and only
+  // a gap in the recording while something moves is a jump (the scorecard's check 4).
+  let span: { from: number; to: number; still: number } | null = null;
+  let scrolled = false;
+  let at = '';
+  const moved = () => { if (span && span.to > span.from) send({ type: 'moving', from: span.from, to: span.to }); span = null; };
+  addEventListener('scroll', () => { scrolled = true; }, true);
+  let tick = Date.now();
+  const watch = () => {
+    const now = Date.now();
+    const cur = (document.querySelector('[data-trace-avatar]')?.shadowRoot?.querySelector('.cur') as HTMLElement | null)?.style.transform
+      // Whole pixels: easing to a stop moves less than one, and paints nothing.
+      .replace(/-?[\d.]+px/g, (x) => `${Math.round(parseFloat(x))}px`) ?? '';
+    const moving = scrolled || (cur !== at && at !== '' && cur !== '');
+    if (moving) { span ??= { from: tick, to: now, still: 0 }; span.to = now; span.still = 0; }
+    else if (span && (span.still += 1) > 3) moved();
+    at = cur; scrolled = false; tick = now;
+    requestAnimationFrame(watch);
+  };
+  requestAnimationFrame(watch);
+  addEventListener('pagehide', () => { moved(); send({ type: 'unload' }); });
   const go = () => {
     const style = document.createElement('style');
     style.setAttribute('data-trace-render', '');
@@ -208,7 +230,11 @@ export async function capture(o: CaptureOptions): Promise<Capture> {
     });
     const events: TimelineEvent[] = [];
     let wake: () => void = () => {};
-    await context.exposeBinding('__taEvent', (_src, e: TimelineEvent) => { events.push(e); wake(); });
+    const moving: Array<{ from: number; to: number }> = [];
+    await context.exposeBinding('__taEvent', (_src, e: TimelineEvent & { from?: number; to?: number }) => {
+      if ((e.type as string) === 'moving') { moving.push({ from: e.from!, to: e.to! }); return; }
+      events.push(e); wake();
+    });
     await context.addInitScript({ content });
     const blurring = blurScript(o.autoBlur);
     if (blurring) await context.addInitScript({ content: blurring });
@@ -283,7 +309,7 @@ export async function capture(o: CaptureOptions): Promise<Capture> {
     for (const e of events as Array<TimelineEvent & { title?: string }>) if (e.url && e.title && !titles[e.url]) titles[e.url] = e.title;
     for (const e of events as Array<TimelineEvent & { title?: string }>) delete e.title;
     if (refused.length) throw new RenderError(`It needs paying, which is switched off for filming: refused ${refused[0]}`);
-    return { frames, events, playAt, stopAt, endAt: done.type === 'end' ? done.t : null, viewport: { ...o.viewport, scale: o.scale ?? 1 }, titles };
+    return { frames, events, moving, playAt, stopAt, endAt: done.type === 'end' ? done.t : null, viewport: { ...o.viewport, scale: o.scale ?? 1 }, titles };
   } finally {
     await browser.close();
   }

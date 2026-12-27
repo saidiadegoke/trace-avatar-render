@@ -63,6 +63,19 @@ function near(rgba: Uint8Array, w: number, x: number, y: number, r: number, c: [
 }
 
 describe('render (Chromium)', () => {
+  it('with the words in a captions file, the player shows no bubble over the app; without one it does', async () => {
+    // The most pixels of the bubble's colour in any frame.
+    const dark = async (name: string, captions?: 'vtt') => {
+      const file = join(out, name);
+      await render({ trace: join(FIX, 'show.trace.json'), url: `${base}/app.html`, out: [{ file, fps: 10 }], ...(captions ? { captions } : {}) });
+      const { g, list } = frames(file);
+      return Math.max(...list.map((f) => { let n = 0; for (let i = 0; i < g.width * g.height * 4; i += 4) if (Math.abs(f.rgba[i] - 17) + Math.abs(f.rgba[i + 1] - 24) + Math.abs(f.rgba[i + 2] - 39) < 30) n += 1; return n; }));
+    };
+    const [bubble, none] = [await dark('bubble.gif'), await dark('no-bubble.gif', 'vtt')];
+    expect(bubble - none).toBeGreaterThan(1500);
+    expect(readFileSync(join(out, 'no-bubble.vtt'), 'utf8')).toContain('-->');
+  });
+
   it('Show me: cuts the app’s long wait, writes frames at the fps, the cursor is at the button when it clicks', async () => {
     const file = join(out, 'show.gif');
     const r = await render({ trace: join(FIX, 'show.trace.json'), url: `${base}/app.html`, out: [{ file, fps: 10 }], timeline: join(out, 'show.json') });

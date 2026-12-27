@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.12 (27 Dec 2026)
+
+- **The scorecard's "smooth" check no longer counts pauses.** The page now says when the cursor or the page is moving
+  (`Capture.moving`), and only a gap in the recording while something moves is a jump. Use with `trace-avatar` 0.1.15,
+  which keeps the cursor on apps that replace their page as they start.
+- **`--captions vtt` turns the player's own bubble off** (as `burn` and `both` did): the words are in the captions file,
+  not over the app. The cursor and highlight stay. Without `--captions`, the bubble shows as before.
+
 ## 0.2.11
 
 - **Names blurred from the first filming:** `blur: { names: true }` (`--blur-names`) learns people's names from the

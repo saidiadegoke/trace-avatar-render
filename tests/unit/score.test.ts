@@ -72,6 +72,15 @@ describe('the checks', () => {
     expect(smoothCheck(still, [{ from: 0, to: 66 }, { from: 2000, to: 3000 }])).toMatchObject({ ok: true });
   });
 
+  it('smooth: told when the page moved, a pause is no jump however short, and a gap while moving is', () => {
+    const segs = [{ from: 0, to: 10_000 }];
+    const stamps = [0, 33, 66, 99, 900, 933, 966];
+    expect(smoothCheck(stamps, segs)).toMatchObject({ ok: false });
+    expect(smoothCheck(stamps, segs, [{ from: 0, to: 110 }, { from: 890, to: 966 }])).toMatchObject({ ok: true });
+    expect(smoothCheck(stamps, segs, [{ from: 0, to: 966 }])).toMatchObject({ ok: false, value: 801 });
+    expect(smoothCheck(stamps, segs, [])).toMatchObject({ ok: true });
+  });
+
   it('text: the median of the steps\' samples against 14 px', () => {
     expect(textCheck([12, 20, 21])).toMatchObject({ ok: true, value: 20 });
     expect(textCheck([9, 10, 30])).toMatchObject({ ok: false, value: 10 });

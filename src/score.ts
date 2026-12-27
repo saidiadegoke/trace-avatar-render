@@ -146,16 +146,23 @@ export function movingCheck(stills: Measure['stills'], spoken: ReadonlyArray<{ f
 
 /**
  * Check 4: jumps. A gap over JUMP_MS between recorded frames in the middle of movement (frames came quickly on both
- * sides of it), inside a kept stretch: a still page sends no frames, and that isn't a jump.
+ * sides of it), inside a kept stretch: a still page sends no frames, and that isn't a jump. With `moving` (when the
+ * page saw something move), only a gap over JUMP_MS while it moved counts: a pause between two movements looks the same
+ * from the frames alone (found 2026-12-27: most "jumps" were a guide's own pauses).
  */
-export function smoothCheck(stamps: readonly number[], segs: readonly Segment[]): ScoreCheck {
+export function smoothCheck(stamps: readonly number[], segs: readonly Segment[], moving?: ReadonlyArray<{ from: number; to: number }>): ScoreCheck {
   const kept = segs.filter((s) => !s.hold && s.card === undefined);
   const inside = (a: number, b: number) => kept.some((s) => a >= s.from && b <= s.to);
   let jumps = 0;
   let worst = 0;
-  for (let i = 1; i + 2 < stamps.length; i += 1) {
+  for (let i = moving ? 0 : 1; i + (moving ? 1 : 2) < stamps.length; i += 1) {
     const gap = stamps[i + 1] - stamps[i];
     if (gap <= JUMP_MS || !inside(stamps[i], stamps[i + 1])) continue;
+    if (moving) {
+      const lost = Math.round(Math.max(0, ...moving.map((m) => overlap(m, { from: stamps[i], to: stamps[i + 1] }))));
+      if (lost > JUMP_MS) { jumps += 1; worst = Math.max(worst, lost); }
+      continue;
+    }
     if (stamps[i] - stamps[i - 1] < 100 && stamps[i + 2] - stamps[i + 1] < 100) { jumps += 1; worst = Math.max(worst, Math.round(gap)); }
   }
   return jumps

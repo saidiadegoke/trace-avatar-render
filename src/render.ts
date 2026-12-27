@@ -233,7 +233,6 @@ export async function render(o: RenderOptions): Promise<RenderResult> {
   if (outs.some((x) => x.format === 'mp4') && !ffmpeg) throw new RenderError(FFMPEG_MISSING);
   const t = trace as { meta?: { title?: string; viewport?: { w: number; h: number } }; avatar?: { name?: string; color?: string } };
   const viewport = o.viewport ?? t.meta?.viewport ?? { w: 1280, h: 800 };
-  const burn = o.captions === 'burn' || o.captions === 'both';
   if ((o.qa || o.alt) && !o.ai) throw new RenderError('qa and alt need an AI: pass ai (--ai)');
   if (o.voice && !outs.some((x) => x.format === 'mp4')) throw new RenderError('narration is for video: add an .mp4 output (a GIF has no sound)');
   const spoken = o.voice
@@ -253,7 +252,8 @@ export async function render(o: RenderOptions): Promise<RenderResult> {
     playerFile: await findPlayer(o.player), hide: o.hide, blur: o.blur, rate: o.rate, ...(o.autoBlur ? { autoBlur: o.autoBlur } : {}), ...(o.refuse ? { refuse: o.refuse } : {}),
     timeoutMs: o.timeoutMs, headless: o.headless, leadMs: LEAD_MS, ...(o.navigate ? { navigate: true } : {}),
     ...(o.security !== undefined ? { security: o.security } : {}), ...(o.values ? { values: o.values } : {}),
-    ...(burn ? { captions: 'none' as const } : {}),
+    // The words are burned in or in a file beside the video: the player's own bubble would cover the app with them.
+    ...(o.captions ? { captions: 'none' as const } : {}),
   };
   if (o.repair) repairScriptOf(capOpts.playerFile); // fail before the capture when the player is too old
   let cap: Capture;
@@ -514,7 +514,7 @@ export async function finish(cap: Capture, outs: Array<OutSpec & { format: OutFo
         }
         await encodeMp4(all(), { file: out.file, fps, width: layout.width, height: layout.height, ...(audio ? { audio } : {}) });
         const score = o.score !== false ? await scoreOf(out.file, fps, {
-          audio: !!audio, lines: said?.lines ?? [], titleMs, total: (total * 1000) / fps, segs, events: cap.events, page, stamps,
+          audio: !!audio, lines: said?.lines ?? [], titleMs, total: (total * 1000) / fps, segs, events: cap.events, page, stamps, ...(cap.moving ? { moving: cap.moving } : {}),
           // The app's body text as this size shows it: CSS px × capture scale × output px a capture px, where the camera is.
           text: cap.events.flatMap((e) => {
             const t = e.type === 'step' && e.text ? outputAt(segs, e.t) : null;
@@ -605,7 +605,7 @@ export async function finish(cap: Capture, outs: Array<OutSpec & { format: OutFo
 /** An encoded MP4's scorecard: ffmpeg reads the file, the timeline says where things were meant to be. */
 async function scoreOf(file: string, fps: number, o: {
   audio: boolean; lines: PlannedLine[]; titleMs: number; total: number; segs: Segment[]; events: TimelineEvent[];
-  page: (src: number) => string; stamps: number[]; text: number[];
+  page: (src: number) => string; stamps: number[]; moving?: Array<{ from: number; to: number }>; text: number[];
 }): Promise<Scorecard> {
   const bin = findFfmpeg();
   if (!bin) throw new Error(FFMPEG_MISSING);
@@ -624,7 +624,7 @@ async function scoreOf(file: string, fps: number, o: {
     scenesCheck(lines, o.events, o.segs, o.page),
     syncCheck(lines.map((l) => ({ index: l.index, start: l.start + o.titleMs })), m),
     movingCheck(m.stills, lines.map((l) => ({ from: l.start + o.titleMs, to: l.start + o.titleMs + l.ms })), cards),
-    smoothCheck(o.stamps, o.segs),
+    smoothCheck(o.stamps, o.segs, o.moving),
     textCheck(o.text),
     loudnessCheck(m, o.audio),
   ]);
