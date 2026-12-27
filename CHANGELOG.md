@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.16
+
+- **Thumbnails on a pale colour** keep that colour, with a dark title (0.2.15 darkened the colour for a white one:
+  yellow became olive).
+
 ## 0.2.15
 
 - **Thumbnails** (`thumbs`, `--thumbs`; always on for a campaign's MP4s): up to three moments of each MP4 to choose from,
