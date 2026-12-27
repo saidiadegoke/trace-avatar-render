@@ -338,7 +338,7 @@ export async function finish(cap: Capture, outs: Array<OutSpec & { format: OutFo
     const acts = cap.events
       .filter((e) => e.type === 'step' && e.index !== undefined)
       .sort((a, b) => a.t - b.t)
-      .flatMap((e) => { const t = outputAt(cut, e.t); if (t === null || seen.has(e.index!)) return []; seen.add(e.index!); return [{ index: e.index!, t }]; });
+      .flatMap((e) => { const t = outputAt(cut, e.t); if (t === null || seen.has(e.index!)) return []; seen.add(e.index!); return [{ index: e.index!, t, ...(e.stepType === 'note' ? { talk: true } : {}) }]; });
     const lines = new Map([...narr.lines].map(([i, l]) => [i, { text: l.text, ms: msOf(l.audio) }]));
     said = planNarration(acts, lines, durationOf(cut));
     for (const l of said.long) {
@@ -378,26 +378,26 @@ export async function finish(cap: Capture, outs: Array<OutSpec & { format: OutFo
   const background = o.background ?? DEFAULT_BACKGROUND;
   const burn = o.captions === 'burn' || o.captions === 'both';
   // The camera: one path per zoom, built when an output first asks for it.
-  const camerasOf = (acts: ReturnType<typeof actionsOf>, width: number, height: number) => {
+  const camerasOf = (acts: ReturnType<typeof actionsOf>, width: number, height: number, driftToMs?: number) => {
     const made = new Map<number, (t: number) => Rect>();
     return (zoom: number | null) => {
       if (zoom === null || zoom <= 1) return null;
-      if (!made.has(zoom)) made.set(zoom, cameraPath(acts, { width, height, zoom }));
+      if (!made.has(zoom)) made.set(zoom, cameraPath(acts, { width, height, zoom, ...(driftToMs ? { driftToMs } : {}) }));
       return made.get(zoom)!;
     };
   };
   /** How far output n zooms: its shape's own zoom, else the camera's; null with no camera. */
   const zoomOf = (n: number): number | null => zoomFor(o.camera, canvases[n]);
-  const variant = (sg: Segment[]) => {
+  const variant = (sg: Segment[], spoken = false) => {
     const ms = durationOf(sg);
     return {
       segs: sg, contentMs: ms,
-      cam: camerasOf(actionsOf(cap.events, sg, scale), srcW, srcH),
+      cam: camerasOf(actionsOf(cap.events, sg, scale), srcW, srcH, spoken ? ms : undefined),
       // A card says its own words: no caption over it or after it.
       cues: o.captions ? stepCues(cap.events.map((e) => (e.stepType === 'card' ? { ...e, say: undefined } : e)), sg, ms) : [],
     };
   };
-  const main = variant(segs);
+  const main = variant(segs, !!narr);
   const plain = narr ? variant(cut) : main;
   const cues = main.cues;
   const page = pageAt(cap.events);

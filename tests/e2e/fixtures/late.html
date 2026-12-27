@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Draws itself late</title>
+<body style="margin:0">
+<script>
+  // As a client-drawn app: nothing at its load event, a first draft at 0.7 s, all of it once its data is in.
+  setTimeout(() => {
+    document.body.innerHTML = '<p>Loading…</p>';
+    setTimeout(() => fetch('show.trace.json').then(() => { document.body.innerHTML = '<div style="background:green;height:200px">Ready</div>'; }), 300);
+  }, 700);
+  if (location.search === '?restless') setInterval(() => { document.title = String(Date.now()); document.body.append('.'); }, 100);
+</script>

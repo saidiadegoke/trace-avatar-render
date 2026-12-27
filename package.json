@@ -1,6 +1,6 @@
 {
   "name": "trace-avatar-render",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "description": "Render a trace-avatar guide to a GIF or MP4 by playing it on your real app in headless Chromium.",
   "type": "module",
   "bin": {
@@ -62,7 +62,7 @@
     "gifenc": "^1.0.3",
     "playwright": "^1.65.0",
     "pngjs": "^7.0.0",
-    "trace-avatar": "^0.1.14"
+    "trace-avatar": "^0.1.15"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",

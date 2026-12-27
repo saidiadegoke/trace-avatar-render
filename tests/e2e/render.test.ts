@@ -76,12 +76,26 @@ describe('render (Chromium)', () => {
     expect(readFileSync(join(out, 'no-bubble.vtt'), 'utf8')).toContain('-->');
   });
 
+  it('starts on a finished page: one that draws itself after it loads is waited for; one that never rests is not waited for long', async () => {
+    const trace = { version: 1, meta: { title: 't' }, steps: [{ type: 'note', say: 'Hi', hold: 100 }] };
+    const film = async (page: string, settleMs?: number) => {
+      const from = Date.now();
+      const c = await capture({ trace, url: `${base}/${page}`, mode: 'overlay', viewport: { w: 320, h: 200 }, playerFile: await findPlayer(), holdEndMs: 100, ...(settleMs !== undefined ? { settleMs } : {}) });
+      const p = PNG.sync.read(c.frames[0].png);
+      return { green: near(new Uint8Array(p.data), p.width, 160, 100, 20, [0, 128, 0]), wait: c.playAt - from };
+    };
+    const [finished, asBefore, restless] = await Promise.all([film('late.html'), film('late.html', 0), film('late.html?restless', 1500)]);
+    expect(asBefore.green).toBe(0);            // the white page the video used to open on
+    expect(finished.green).toBeGreaterThan(1000);
+    expect(restless.wait).toBeLessThan(6000);
+  });
+
   it('Show me: cuts the app’s long wait, writes frames at the fps, the cursor is at the button when it clicks', async () => {
     const file = join(out, 'show.gif');
     const r = await render({ trace: join(FIX, 'show.trace.json'), url: `${base}/app.html`, out: [{ file, fps: 10 }], timeline: join(out, 'show.json') });
     expect(r.outputs[0]).toMatchObject({ format: 'gif', width: 640, height: 400, fps: 10 });
-    // The 3 s "Loading…" wait is cut to 0.8 s.
-    expect(r.rawMs - r.durationMs).toBeGreaterThan(1500);
+    // The 3 s "Loading…" wait (what is left of it once the page has settled) is cut to 0.8 s.
+    expect(r.rawMs - r.durationMs).toBeGreaterThan(800);
     expect(r.segments.length).toBeGreaterThan(1);
     const { g, list, total } = frames(file);
     expect([g.width, g.height]).toEqual([640, 400]);

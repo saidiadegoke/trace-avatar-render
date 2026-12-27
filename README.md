@@ -149,8 +149,10 @@ trace-avatar-render apply invoice.trace.json invoice.repair.json --accept 1,2 --
 | `--voice-strict` | fail when a line needs the video to hold longer than 8 s (otherwise a warning) |
 | `--no-voice-cache` | spoken lines are kept in `.trace-avatar-cache/voice` by (voice, text), so a re-render pays only for changed lines |
 
-Each line plays while the cursor travels to its step. Where a line is longer than that, the video holds on the frame
-just before the step until the line ends, so the voice never talks over an action. Captions, chapters and the QA
+Each line plays while the cursor travels to its step. Where a line is longer than that, the video holds with the cursor
+and the camera on the step's element, just before it acts, until the line ends, so the voice never talks over an action.
+A `note` is spoken over the note itself. With `--camera`, long rests move in very slowly, so no line plays over a frozen
+picture. Captions, chapters and the QA
 frames move with the holds. GIFs from the same render keep the original timing. The script goes to
 `<out>.narration.txt`. `suggest --task narration` drafts spoken lines from the steps (nothing typed is sent) for a
 person to edit and pass with `--script`.

@@ -49,6 +49,9 @@ export interface CaptureOptions {
   pauseHoldMs?: number;
   /** Keep capturing this long after the end. Default 1500. */
   holdEndMs?: number;
+  /** Wait up to this long, before anything is recorded, for the page to finish drawing itself: something to see, no
+   *  requests under way and no changes for half a second. Default 8000; 0 starts as soon as the page has loaded. */
+  settleMs?: number;
   /** Still frames before the guide starts. Default 500. */
   leadMs?: number;
   /** Render a stalled guide anyway (it shows "Looking for …") instead of failing. */
@@ -205,6 +208,39 @@ function bootstrap(cfg: BootConfig) {
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', go, { once: true }); else go();
 }
 
+/** What the page must have been free of, for this long, to count as settled. */
+const QUIET_MS = 500;
+/** A request open longer than this is one that never ends (a live feed), not the page loading. */
+const LIVE_MS = 4000;
+const LOADS = new Set(['document', 'script', 'stylesheet', 'xhr', 'fetch', 'image', 'font']);
+
+/** Runs in the page: how long since its content last changed (ms), or -1 with nothing to see yet. */
+function quietFor(): number {
+  const w = window as unknown as { __taChanged?: number };
+  if (w.__taChanged === undefined) {
+    w.__taChanged = Date.now();
+    const ours = (n: Node | null) => !!(n instanceof Element ? n : n?.parentElement)?.closest('[data-trace-avatar],[data-trace-render]');
+    new MutationObserver((list) => {
+      // Only what is wholly ours is left out: an app that redraws its whole page takes our layer away with it.
+      const mine = (m: MutationRecord) => {
+        const nodes = [...Array.from(m.addedNodes), ...Array.from(m.removedNodes)];
+        return ours(m.target) || (nodes.length > 0 && nodes.every(ours));
+      };
+      if (!list.every(mine)) w.__taChanged = Date.now();
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  }
+  const shows = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) return false;
+    const st = getComputedStyle(el);
+    return st.visibility !== 'hidden' && Number(st.opacity) > 0;
+  };
+  const seen = document.body && Array.from(document.body.querySelectorAll('*')).some((el) =>
+    (/^(img|svg|canvas|video|iframe|input|button)$/i.test(el.tagName) || Array.from(el.childNodes).some((n) => n.nodeType === 3 && !!n.textContent?.trim()))
+    && !/^(script|style|noscript|template)$/i.test(el.tagName) && shows(el));
+  return seen ? Date.now() - w.__taChanged : -1;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function capture(o: CaptureOptions): Promise<Capture> {
@@ -250,6 +286,20 @@ export async function capture(o: CaptureOptions): Promise<Capture> {
       });
     }
     const page = await context.newPage();
+    // What the page is still loading, so filming starts on a finished page (found 2026-12-27: an app that draws itself
+    // after its load event opened the video on a white page, then a half-filled one).
+    const loading = new Map<unknown, number>();
+    let loadedAt = 0;
+    page.on('request', (r) => { if (LOADS.has(r.resourceType())) loading.set(r, Date.now()); });
+    for (const e of ['requestfinished', 'requestfailed'] as const) page.on(e as 'requestfinished', (r) => { if (loading.delete(r)) loadedAt = Date.now(); });
+    const settled = async (ms: number) => {
+      for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) {
+        const now = Date.now();
+        const busy = [...loading.values()].some((t) => now - t < LIVE_MS);
+        const quiet = await page.evaluate(quietFor).catch(() => -1); // -1 too while another page loads
+        if (!busy && now - loadedAt >= QUIET_MS && quiet >= QUIET_MS) return;
+      }
+    };
     const cdp = await context.newCDPSession(page);
     const frames: CapturedFrame[] = [];
     let capturing = false;
@@ -282,6 +332,7 @@ export async function capture(o: CaptureOptions): Promise<Capture> {
     const first = await until(() => events.find((e) => e.type === 'ready' && e.t >= opened) ?? failure(), 'the player');
     if (first.type !== 'ready') throw new RenderError(`the guide could not start: ${first.message ?? first.type}`);
 
+    await settled(o.settleMs ?? 8000);
     capturing = true;
     await startCast();
     await sleep(o.leadMs ?? 500);

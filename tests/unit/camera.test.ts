@@ -87,3 +87,37 @@ describe('camera: long trips', () => {
     expect(cameraKeys(acts, { ...O, travel: 0.9 }).filter((k) => k.z === 1).length).toBe(2);
   });
 });
+
+describe('camera: held steps and long rests', () => {
+  it('a step the video holds on: there before the hold starts, and still there when it acts', () => {
+    const at = cameraPath([{ t: 3000, until: 7000, x: 500, y: 300, kind: 'hover' }], O);
+    const there = at(2600);
+    expect(there.w).toBeCloseTo(1000 / 1.6);
+    expect(at(5000)).toEqual(there);
+    expect(at(7000 + 800)).toEqual(there);
+    expect(at(7000 + 900 + 401)).toEqual({ x: 0, y: 0, w: 1000, h: 600 });
+  });
+  it('the next shot is joined by when the held step acted, and the pan waits for it', () => {
+    const at = cameraPath([{ t: 3000, until: 7000, x: 300, y: 200, kind: 'hover' }, { t: 7900, x: 600, y: 350, kind: 'hover' }], O);
+    expect(at(7000).x + at(7000).w / 2).toBeCloseTo(312.5); // still on the first (kept inside the frame)
+    expect(at(7500).x + at(7500).w / 2).toBeCloseTo(600);
+  });
+  it('drift: every long rest moves in a little and never jumps; short rests and no drift stay as they were', () => {
+    const acts = [{ t: 6000, until: 10_000, x: 500, y: 300, kind: 'hover' }];
+    const at = cameraPath(acts, { ...O, driftToMs: 20_000 });
+    expect(at(0)).toEqual({ x: 0, y: 0, w: 1000, h: 600 });
+    for (const [a, b] of [[500, 5000], [6000, 10_500], [12_000, 20_000]]) {
+      expect(at(b).w).toBeLessThan(at(a).w);
+      expect(at(b).w).toBeGreaterThan(at(a).w * 0.93);
+    }
+    for (let t = 0; t < 20_000; t += 33) {
+      const [p, q] = [at(t), at(t + 33)];
+      expect(Math.abs(p.w - q.w)).toBeLessThan(60);
+      expect(q.x).toBeGreaterThanOrEqual(0);
+      expect(q.x + q.w).toBeLessThanOrEqual(1000.001);
+    }
+    expect(cameraPath(acts, O)(5000).w).toBe(1000);
+    // With nothing to zoom to, the whole video still moves in slowly.
+    expect(cameraPath([], { ...O, driftToMs: 4000 })(4000).w).toBeLessThan(1000);
+  });
+});

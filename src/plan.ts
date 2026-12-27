@@ -4,6 +4,7 @@
  */
 
 import type { Action } from './camera';
+import { HOLD_LEAD_MS } from './narration';
 import { outputAt } from './timeline';
 import type { Segment, TimelineEvent } from './timeline';
 import type { Cue } from './vtt';
@@ -12,7 +13,8 @@ const stepsOf = (events: readonly TimelineEvent[]) => events.filter((e) => e.typ
 
 /**
  * Camera actions: each step with an element, at its centre (in capture pixels: CSS px × scale). A page
- * change is an action too (not a zoomable one), so a shot never spans two pages.
+ * change is an action too (not a zoomable one), so a shot never spans two pages. When the video holds before the step
+ * (its line runs long), the camera is there when the hold starts and stays until the step acts.
  */
 export function actionsOf(events: readonly TimelineEvent[], segs: readonly Segment[], scale = 1): Action[] {
   const out: Action[] = [];
@@ -21,7 +23,9 @@ export function actionsOf(events: readonly TimelineEvent[], segs: readonly Segme
     if (t === null) continue;
     if (e.type === 'unload') out.push({ t, x: 0, y: 0, kind: 'page' });
     else if (e.type === 'step' && e.rect && e.stepType) {
-      out.push({ t, x: (e.rect.x + e.rect.w / 2) * scale, y: (e.rect.y + e.rect.h / 2) * scale, kind: e.stepType });
+      const from = outputAt(segs, e.t - HOLD_LEAD_MS - 20);
+      const held = from !== null && t - from > 100;
+      out.push({ t: held ? from : t, ...(held ? { until: t } : {}), x: (e.rect.x + e.rect.w / 2) * scale, y: (e.rect.y + e.rect.h / 2) * scale, kind: e.stepType });
     }
   }
   return out.sort((a, b) => a.t - b.t);

@@ -46,8 +46,8 @@ describe('planning narration', () => {
   });
   it('a long line holds before its step, exactly enough; later lines move with it', () => {
     const p = planNarration(acts, new Map([[1, { text: 'b', ms: 2500 }], [2, { text: 'c', ms: 500 }]]), 5000);
-    // b: from 1200 to 3700; must end by 3000 - 250 → hold 950 at 2750.
-    expect(p.holds[0]).toEqual({ at: 2750, ms: 950 });
+    // b: from 1200 to 3700; must end by 3000 - 250 → hold 950, with the cursor there (40 ms before it acts).
+    expect(p.holds[0]).toEqual({ at: 2960, ms: 950 });
     expect(p.lines[0]).toMatchObject({ start: 1200, ms: 2500 });
     // c: once b's step has acted (3000 + 950 + 200 = 4150); ends 4650, by 4000 + 950 − 250 = 4700: fits.
     expect(p.lines[1]).toMatchObject({ start: 4150, ms: 500 });
@@ -55,12 +55,32 @@ describe('planning narration', () => {
   });
   it('the first line starts at 300; steps close together put the hold after the step before', () => {
     const p = planNarration([{ index: 0, t: 100 }, { index: 1, t: 300 }], new Map([[0, { text: 'a', ms: 1000 }], [1, { text: 'b', ms: 1000 }]]), 1000);
-    expect(p.holds[0]).toEqual({ at: 0, ms: 1450 });          // 300 + 1000 − (100 − 250)
-    expect(p.holds[1].at).toBe(100);                         // max(300 − 250, 100)
+    expect(p.holds[0]).toEqual({ at: 60, ms: 1450 });         // 300 + 1000 − (100 − 250)
+    expect(p.holds[1].at).toBe(260);                         // 300 − 40, after the step before
     // The track ends 400 ms after the last line.
     const last = p.lines[1];
     const total = 1000 + p.holds.slice(0, 2).reduce((a, h) => a + h.ms, 0) + p.endHoldMs;
     expect(last.start + last.ms + 400).toBeLessThanOrEqual(total);
+  });
+  it('a note is spoken over the note; the next line waits for it, and the cursor sets off after it', () => {
+    // As filmed 2026-12-27: a note (reading time 2950) and then a hover, its act 3800 after the note's.
+    const a = [{ index: 0, t: 1000 }, { index: 1, t: 2000, talk: true }, { index: 2, t: 5800 }];
+    const p = planNarration(a, new Map([[1, { text: 'note', ms: 4000 }], [2, { text: 'hover', ms: 3000 }]]), 8000);
+    expect(p.lines[0]).toMatchObject({ index: 1, start: 2000 });
+    // The note's line ends at 6000; the cursor would set off at 4950: hold the difference on the note.
+    expect(p.holds[0]).toEqual({ at: 2050, ms: 1050 });
+    // The hover's line starts once the note's is done, as the cursor sets off, and holds with the cursor on its target.
+    expect(p.lines[1]).toMatchObject({ index: 2, start: 6150 });
+    expect(p.holds[1]).toEqual({ at: 5760, ms: 9150 - (5800 + 1050 - 250) });
+  });
+  it('a note that fits its reading time needs no hold; a silent step after a long note still waits', () => {
+    const a = [{ index: 0, t: 1000, talk: true }, { index: 1, t: 4800 }];
+    expect(planNarration(a, new Map([[0, { text: 'n', ms: 2500 }]]), 6000).holds).toEqual([]);
+    expect(planNarration(a, new Map([[0, { text: 'n', ms: 5000 }]]), 6000).holds).toEqual([{ at: 1050, ms: 6000 - 3950 }]);
+  });
+  it('a note last of all: the video waits for its line at the end', () => {
+    const p = planNarration([{ index: 0, t: 1000, talk: true }], new Map([[0, { text: 'n', ms: 4000 }]]), 3000);
+    expect(p.holds).toEqual([{ at: 3000, ms: 2400 }]);
   });
   it('a hold over the cap is reported; the video still holds', () => {
     const p = planNarration([{ index: 0, t: 500 }], new Map([[0, { text: 'long', ms: 9000 }]]), 1000);

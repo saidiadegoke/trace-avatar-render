@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.13
+
+- **Filming starts on a finished page.** Before anything is recorded, `capture` waits for something to see, no requests
+  under way and no changes for half a second (`settleMs`, at most 8 s; 0 starts at the load event as before). An app that
+  draws itself after it loads no longer opens the video on a white or half-filled page.
+- **The cursor is on what the voice is talking about.** Where a line runs long, the video now holds with the cursor and
+  the camera already on the step's element (40 ms before it acts; it was 250 ms before, still on the way). A `note` is
+  spoken over the note itself: it was spoken before it, so the next line played while the cursor was still elsewhere.
+- **No frozen picture under a long line:** with the camera on, a narrated video moves in very slowly (about 1% a second,
+  6% at most) wherever the camera would otherwise rest for 1.5 s or more. GIFs and silent videos are unchanged.
+- Needs `trace-avatar` 0.1.15.
+
 ## 0.2.12 (27 Dec 2026)
 
 - **The scorecard's "smooth" check no longer counts pauses.** The page now says when the cursor or the page is moving
