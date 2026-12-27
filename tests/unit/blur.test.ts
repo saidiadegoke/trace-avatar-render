@@ -1,7 +1,7 @@
 import { chromium } from 'playwright';
 import { describe, expect, it } from 'vitest';
-import { blurKinds, blurScript, blurStrength, blurTexts, patternsIn } from '../../src/blur';
-import { checkTimes, isBlank } from '../../src/check';
+import { blurKinds, blurScript, blurStrength, blurTexts, namesFrom, patternsIn } from '../../src/blur';
+import { checkTimes, inTitle, isBlank } from '../../src/check';
 import { runQa } from '../../src/ai';
 
 describe('blur patterns', () => {
@@ -67,7 +67,57 @@ describe('blur in the page', () => {
   }, 30_000);
 });
 
+describe('names', () => {
+  it('are read out of texts that list several, and nothing that isn\'t a name', () => {
+    expect(namesFrom(['Bisi Ogunleye, Amaka Nwosu', 'Adaeze Okafor / Hi Adaeze', 'Chioma Eze · 27 Dec'])).toEqual(['Bisi Ogunleye', 'Amaka Nwosu', 'Adaeze Okafor', 'Adaeze', 'Chioma Eze']);
+    expect(namesFrom(['12 Allen Avenue', 'bisi@example.com', '0803 118 6624'])).toEqual([]);
+  });
+
+  it('learnt from the app\'s own data are blurred as they first show; the shop, products and labels stay readable', async () => {
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext();
+      await context.addInitScript({ content: blurScript({ names: true, patterns: true })! });
+      const page = await context.newPage();
+      const json: Record<string, unknown> = {
+        '/api/me': { data: { firstName: 'Adaeze', lastName: 'Okafor', store_name: "Adaeze's Closet" } },
+        '/api/orders': { data: [{ id: 1, buyer_name: 'Bisi Ogunleye', items: [{ name: 'Grace Dress' }] }, { id: 2, buyer_name: 'Grace Eze', items: [{ name: 'Gift Box' }] }] },
+        '/api/sites/12/customers': { data: { items: [{ name: 'Gift Nwosu' }] } },
+        '/api/reviews': { data: [{ reviewer_name: 'Ngozi Obi', text: 'Lovely' }] },
+      };
+      await page.route('http://app.test/**', (r) => {
+        const j = json[new URL(r.request().url()).pathname];
+        return j ? r.fulfill({ json: j }) : r.fulfill({ contentType: 'text/html', body: `<!doctype html><script>localStorage.setItem('s', JSON.stringify({ auth: JSON.stringify({ user: { name: 'Tunde Bello' } }) }))</script><main></main>` });
+      });
+      await page.goto('http://app.test/');
+      await page.reload();
+      const marked = await page.evaluate(async () => {
+        const main = document.querySelector('main')!;
+        const add = (...parts: string[]) => { const p = document.createElement('p'); parts.forEach((x) => p.append(document.createTextNode(x))); main.append(p); };
+        await (await fetch('/api/me')).json();
+        JSON.parse(await (await fetch('/api/orders')).text());
+        await (await fetch('/api/sites/12/customers')).json();
+        await new Promise<void>((ok) => { const x = new XMLHttpRequest(); x.open('GET', '/api/reviews'); x.onreadystatechange = () => { if (x.readyState === 4) { add('Ngozi O.'); ok(); } }; x.send(); });
+        add('Hi ', 'Adaeze'); add('Hi Adaeze'); add('ADAEZE OKAFOR'); add('Bisi Ogunleye · 27 Dec'); add('Tunde Bello'); add('Gift Nwosu');
+        add("Adaeze's Closet"); add('Grace Dress'); add('Gift Box'); add('Recent orders'); add('Lovely');
+        await new Promise((ok) => { setTimeout(ok, 50); });
+        return Array.from(main.children).map((e) => [e.textContent, e.hasAttribute('data-trace-blur')]);
+      });
+      expect(marked).toEqual([
+        ['Ngozi O.', true], ['Hi Adaeze', true], ['Hi Adaeze', true], ['ADAEZE OKAFOR', true], ['Bisi Ogunleye · 27 Dec', true], ['Tunde Bello', true], ['Gift Nwosu', true],
+        ["Adaeze's Closet", false], ['Grace Dress', false], ['Gift Box', false], ['Recent orders', false], ['Lovely', false],
+      ]);
+    } finally {
+      await browser.close();
+    }
+  }, 30_000);
+});
+
 describe('the check', () => {
+  it('the title card changing to the page isn\'t a blank screen; white later is', () => {
+    expect([inTitle(1.43, 1500), inTitle(1.6, 1500), inTitle(2.1, 1500), inTitle(0.2)]).toEqual([true, true, false, false]);
+  });
+
   it('frames are spread through the video; one-colour frames are blank', () => {
     expect(checkTimes(10, 4)).toEqual([1.25, 3.75, 6.25, 8.75]);
     expect(isBlank(new Uint8Array(576).fill(255))).toBe(true);

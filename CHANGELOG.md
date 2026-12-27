@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.11
+
+- **Names blurred from the first filming:** `blur: { names: true }` (`--blur-names`) learns people's names from the
+  app's own data as it loads (JSON answers, embedded JSON, the saved session): fields such as `first_name`,
+  `buyer_name` or a customer's `name`. They're blurred as they first show, whole or after a greeting ("Hi Adaeze").
+  A shop or product with the same word stays readable. No AI; nothing is sent anywhere.
+- Texts that list several names ("Bisi Ogunleye, Amaka Nwosu") blur each of them.
+- **The check:** a white frame while the title card changes to the page isn't a blank screen, and an app's ordinary
+  notices (a plan limit, a reminder) aren't errors.
+
 ## 0.2.10
 
 - **The scorecard:** each MP4 is measured after it is written, and `outputs[n].score` says what code found:

@@ -252,8 +252,9 @@ export function checkCampaign(c: LoadedCampaign, o: { files?: boolean } = {}): s
     if (v.blur !== undefined && (typeof v.blur !== 'object' || v.blur === null
       || (v.blur.texts !== undefined && (!Array.isArray(v.blur.texts) || v.blur.texts.some((t) => typeof t !== 'string')))
       || (v.blur.patterns !== undefined && typeof v.blur.patterns !== 'boolean' && !(Array.isArray(v.blur.patterns) && v.blur.patterns.every((k) => ['email', 'phone', 'account'].includes(k))))
+      || (v.blur.names !== undefined && typeof v.blur.names !== 'boolean')
       || (v.blur.strength !== undefined && !(typeof v.blur.strength === 'number' && v.blur.strength >= 2 && v.blur.strength <= 24)))) {
-      problems.push(`${at} blur is { texts?: [text…], patterns?: true | ["email", "phone", "account"], strength?: 2–24 }`);
+      problems.push(`${at} blur is { texts?: [text…], patterns?: true | ["email", "phone", "account"], names?: true, strength?: 2–24 }`);
     }
     const looks = v.looks ?? lookNames.slice(0, 1);
     if (!looks.length || looks.some((l) => !lookNames.includes(l))) problems.push(`${at} looks are some of ${lookNames.join(', ') || '(none defined)'}`);
@@ -500,7 +501,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
       let traceFile = '';
       try {
         await resetFor(c.app, v.reset ?? {});
-        let width: number | undefined; let height: number | undefined; let seconds: number | undefined; let spoke = false;
+        let width: number | undefined; let height: number | undefined; let seconds: number | undefined; let spoke = false; let titleMs = 0;
         let said: string[] = [];
         let scored: Array<Scorecard | undefined> = [];
         if (v.director) {
@@ -524,6 +525,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
             headless: !v.headed, ...(v.launchArgs ? { launchArgs: v.launchArgs } : {}), ...(v.tailMs !== undefined ? { tailMs: v.tailMs } : {}),
             log,
           });
+          titleMs = res.offsetMs;
           ({ width, height } = res.outputs[0]);
           scored = res.outputs.map((x) => x.score);
           seconds = Math.round(res.durationMs / 100) / 10;
@@ -557,6 +559,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
           ({ width, height } = res.outputs[0]);
           scored = res.outputs.map((x) => x.score);
           seconds = Math.round(res.durationMs / 100) / 10;
+          titleMs = res.offsetMs;
           spoke = !!res.narration?.lines.length;
           for (const w of res.warnings ?? []) log(`${r.id}: ${w}`);
         }
@@ -571,7 +574,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
           if (v.director) said = saysOf(c, r.id) ?? [];
           const vtt = files.vtt ? join(c.out, files.vtt) : '';
           const cues = vtt && existsSync(vtt) ? cuesOf(readFileSync(vtt, 'utf8')) : [];
-          check = await checkVideo({ ai: o.check, file: join(c.out, mp4.name), seconds, ffmpeg: findFfmpeg()!, ...(v.title ? { title: v.title } : {}), lines: said, cues });
+          check = await checkVideo({ ai: o.check, file: join(c.out, mp4.name), seconds, ffmpeg: findFfmpeg()!, ...(v.title ? { title: v.title } : {}), lines: said, cues, titleMs });
           log(`${r.id}: checked ${check.frames} frame(s): ${check.flags.length || check.blank.length ? [...check.flags.map((f) => `${f.kind} at ${(f.at / 1000).toFixed(1)} s (${f.note})`), ...check.blank.map((t) => `blank at ${t} s`)].join('; ') : 'nothing found'}`);
         }
         // The scorecard (FUNDAMENTALS §2): each MP4's measures, and the check's findings (one check for every size).
