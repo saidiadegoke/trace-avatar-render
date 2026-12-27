@@ -62,6 +62,7 @@ Because the guide is known before it plays, the render can do what a screen reco
 | `--captions burn\|vtt\|both` | `burn` draws the steps' words low in the picture `vtt` writes `<out>.vtt` and `<out>.chapters.vtt` beside the first output. With any of them the player's own bubble is off; without, it shows |
 | `--captions-at top\|bottom` | where burned-in captions sit (default `bottom`); `top` when the app's own UI is low on the page (a toolbar, a card, a cookie bar) |
 | `--poster [file]` | a PNG at the first click (default `<out>.png`) |
+| `--thumbs` | three thumbnails to choose from beside each MP4: the result, the start and the main point, with the title on the app's own colour, and `-plain` without it. In code: `thumbs: true` or `{ title, color, first }` |
 | `--title-card [title]` | 1.5 s first: the trace's title and the avatar, or your title; fades into the guide |
 | `--end-card [title]` | 2 s last: "Done", or your text (e.g. a URL) |
 | `--canvas <shape>` | compose onto `9:16` (1080×1920), `4:5`, `1:1`, `16:9` or `WxH`: the app between safe margins on the background, captions sized to the canvas and below the app; `--width` scales the canvas. For a phone-shaped clip, capture at `--viewport 390x844 --scale 2` |

@@ -7,8 +7,10 @@ import { readFileSync } from 'node:fs';
 import { extname } from 'node:path';
 import { PNG } from 'pngjs';
 import type { Browser, Page } from 'playwright';
+import type { Rect } from './camera';
 import type { Image } from './image';
 import type { Layout } from './layout';
+import type { thumbLayout } from './thumbs';
 
 export interface CardOptions {
   title: string;
@@ -41,6 +43,8 @@ export interface Layers {
   card(layout: Layout, o: CardOptions & { background: string }): Promise<Image>;
   /** The watermark: a small badge (optional logo, then the text) on transparent pixels. */
   badge(text: string, o: { fontPx: number; logo?: string }): Promise<Image>;
+  /** A thumbnail (JPEG): a part of a captured page beside or under the title on a colour; without a title, all of it. */
+  thumb(l: ReturnType<typeof thumbLayout>, o: { png: Uint8Array; page: { width: number; height: number }; region: Rect; title?: { text: string; color: string; ink: string } }): Promise<Buffer>;
   close(): Promise<void>;
 }
 
@@ -108,6 +112,31 @@ export async function createLayers(browser: Browser): Promise<Layers> {
       const f = o.fontPx;
       const logo = o.logo ? `<img src="${dataUri(o.logo)}" alt="" style="height:${Math.round(f * 1.25)}px;width:auto;flex:none">` : '';
       return shoot(f * 40, f * 4, `<div style="display:flex"><div id="b" style="display:inline-flex;align-items:center;gap:${Math.round(f * 0.45)}px;padding:${Math.round(f * 0.4)}px ${Math.round(f * 0.7)}px;border-radius:${Math.round(f * 0.6)}px;background:rgb(15 23 42/.72);color:#fff;font:600 ${f}px/1.1 ${FONT};white-space:nowrap">${logo}<span>${esc(text)}</span></div></div>`, true, '#b');
+    },
+    async thumb(l, o) {
+      const box = o.title ? l.screen : { x: 0, y: 0, w: l.width, h: l.height };
+      const k = box.w / o.region.w;
+      const px = (n: number) => `${n.toFixed(2)}px`;
+      // Beside the title the screen runs off the right edge; under it, off the bottom.
+      const round = !o.title ? '0' : l.width > l.height ? `${l.radius}px 0 0 ${l.radius}px` : `${l.radius}px ${l.radius}px 0 0`;
+      await page.setViewportSize({ width: l.width, height: l.height });
+      await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>*{margin:0;box-sizing:border-box}body{width:${l.width}px;height:${l.height}px;overflow:hidden;position:relative;background:${o.title?.color ?? '#fff'}}</style></head><body>
+        <div style="position:absolute;left:${px(box.x)};top:${px(box.y)};width:${px(box.w)};height:${px(box.h)};overflow:hidden;background:#fff;border-radius:${round};${o.title ? 'box-shadow:0 20px 60px rgb(0 0 0/.35)' : ''}"><img src="data:image/png;base64,${Buffer.from(o.png).toString('base64')}" style="position:absolute;left:${px(-o.region.x * k)};top:${px(-o.region.y * k)};width:${px(o.page.width * k)};height:${px(o.page.height * k)}"></div>
+        ${o.title ? `<div id="t" style="position:absolute;left:${px(l.title.x)};top:${px(l.title.y)};width:${px(l.title.w)};height:${px(l.title.h)};display:flex;align-items:${l.width > l.height ? 'center' : 'flex-end'}"><h1 style="width:100%;color:${o.title.ink};font:800 ${l.font}px/1.06 ${FONT};letter-spacing:-.02em;text-wrap:balance">${esc(o.title.text)}</h1></div>` : ''}</body></html>`);
+      await page.evaluate(async ({ min }) => {
+        await Promise.all([document.fonts.ready, ...Array.from(document.images).map((i) => i.decode())]);
+        const box = document.querySelector<HTMLElement>('#t');
+        const h = box?.querySelector('h1');
+        if (!box || !h) return;
+        const fits = () => h.scrollWidth <= box.clientWidth && h.offsetHeight <= box.clientHeight;
+        let size = parseFloat(getComputedStyle(h).fontSize);
+        while (!fits() && size > min) { size = Math.max(min, size - 4); h.style.fontSize = `${size}px`; }
+        // Too long at the smallest size: cut at a word; one word too wide breaks.
+        h.style.overflowWrap = 'anywhere';
+        const words = (h.textContent ?? '').trim().split(/\s+/);
+        while (!fits() && words.length > 1) { words.pop(); h.textContent = `${words.join(' ').replace(/[\s,;:.–-]+$/, '')}…`; }
+      }, { min: l.min });
+      return page.screenshot({ type: 'jpeg', quality: 88 });
     },
     close: () => ctx.close(),
   };

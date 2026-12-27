@@ -17,7 +17,7 @@
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parse, reportOf } from './cli';
 import { RenderError } from './capture';
@@ -36,6 +36,7 @@ import type { Scorecard } from './score';
 import type { BlurSpec } from './blur';
 import type { RefuseSpec } from './refuse';
 import type { Ai } from 'trace-avatar/assist';
+import type { Thumb, ThumbOptions } from './thumbs';
 import type { Voice } from './voice';
 
 export const CAMPAIGN_KINDS = CATALOGUE_KINDS;
@@ -371,6 +372,8 @@ export interface Made {
   narrated: boolean; video: string; look: string; at: string;
   /** What the check found (STUDIO_V3 §4), when make was given an AI to check with. */
   check?: CheckResult;
+  /** Each MP4's thumbnails by its file key, the one to use first first: names beside the video. */
+  thumbs?: Record<string, Thumb[]>;
   /** Each MP4's scorecard by its file key (mp4@16:9 …): what code measured, then the check's two lines. */
   scores?: Record<string, Scorecard>;
 }
@@ -490,6 +493,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
       const firstBase = join(c.out, outs[0].name.replace(/\.[^.]+$/, ''));
       // What a render writes is found by looking for its files, so none may be left from an earlier one.
       for (const b of [outBase, firstBase]) for (const ext of ['vtt', 'chapters.vtt', 'png', 'scenes.json']) rmSync(`${b}.${ext}`, { force: true });
+      for (const x of outs) for (const k of ['result', 'start', 'main']) for (const e of ['', '-plain']) rmSync(join(c.out, `${x.name.replace(/\.[^.]+$/, '')}.thumb-${k}${e}.jpg`), { force: true });
       rmSync(join(c.out, `${r.id}.failed.png`), { force: true });
       const look = c.looks[r.look];
       const script = v.voice?.[r.look];
@@ -498,6 +502,13 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
       const wide = !r.phone && r.shapes.includes('16:9') && fill.some((f) => String(f) === '16:9');
       const tall = r.phone && fill.some((f) => String(f) === '9:16');
       const speak = !!(v.voice && voice);
+      // Thumbnails (F3): the video's title on the brand's colour; a pitch says its title card's line and opens on its start.
+      const card = existsSync(look.brand) ? brandFile(look.brand).titleCard : undefined;
+      const thumbs: ThumbOptions | null = r.format !== 'mp4' ? null : {
+        ...(v.title && v.kind !== 'pitch' ? { title: v.title } : {}), ...(v.kind === 'pitch' ? { first: 'start' as const } : {}),
+        ...(card && typeof card === 'object' && card.color ? { color: card.color } : {}),
+      };
+      let taken: Array<Thumb[] | undefined> = [];
       let traceFile = '';
       try {
         await resetFor(c.app, v.reset ?? {});
@@ -521,6 +532,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
             // `d.app` in the script: the campaign's app, at the address the video shows (its alias, if it has one).
             props: { app: { ...c.app, url: c.app.alias ? `https://${typeof c.app.alias === 'string' ? c.app.alias : c.app.alias.host}` : c.app.url } },
             ...(speak ? { voice: voice!, ...(script ? { voiceScript: script } : {}) } : {}),
+            ...(thumbs ? { thumbs } : {}),
             scenesFile: `${outBase}.scenes.json`,
             headless: !v.headed, ...(v.launchArgs ? { launchArgs: v.launchArgs } : {}), ...(v.tailMs !== undefined ? { tailMs: v.tailMs } : {}),
             log,
@@ -528,6 +540,7 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
           titleMs = res.offsetMs;
           ({ width, height } = res.outputs[0]);
           scored = res.outputs.map((x) => x.score);
+          taken = res.outputs.map((x) => x.thumbs);
           seconds = Math.round(res.durationMs / 100) / 10;
           spoke = res.narrated;
           for (const w of res.warnings ?? []) log(`${r.id}: ${w}`);
@@ -554,10 +567,11 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
           if (speak && script) args.push('--voice', 'given', '--script', script);
           for (const x of outs) args.push('--out', `${join(c.out, x.name)}${x.canvas ? `@${x.canvas}` : ''}`);
           const p = parse(args);
-          const res = await render({ ...p.options, ...(speak ? { voice: voice! } : {}), ...(v.blur ? { autoBlur: v.blur } : {}), ...(v.refuse ? { refuse: v.refuse } : {}) });
+          const res = await render({ ...p.options, ...(thumbs ? { thumbs } : {}), ...(speak ? { voice: voice! } : {}), ...(v.blur ? { autoBlur: v.blur } : {}), ...(v.refuse ? { refuse: v.refuse } : {}) });
           said = ((g.trace.steps ?? []) as Array<{ say?: string }>).map((st) => String(st.say ?? '').trim()).filter(Boolean);
           ({ width, height } = res.outputs[0]);
           scored = res.outputs.map((x) => x.score);
+          taken = res.outputs.map((x) => x.thumbs);
           seconds = Math.round(res.durationMs / 100) / 10;
           titleMs = res.offsetMs;
           spoke = !!res.narration?.lines.length;
@@ -580,7 +594,9 @@ export async function makeCampaign(c: LoadedCampaign, o: MakeOptions = {}): Prom
         // The scorecard (FUNDAMENTALS §2): each MP4's measures, and the check's findings (one check for every size).
         const scores: Record<string, Scorecard> = {};
         outs.forEach((x, k) => { const sc = scored[k]; if (sc) scores[x.key] = { ...sc, checks: [...sc.checks, ...checkLines(check)] }; });
-        made[r.id] = { files, width, height, seconds, narrated: spoke, video: v.id, look: r.look, at: new Date().toISOString(), ...(check ? { check } : {}), ...(Object.keys(scores).length ? { scores } : {}) };
+        const pics: Record<string, Thumb[]> = {};
+        outs.forEach((x, k) => { const t = taken[k]; if (t) pics[x.key] = t.map((p) => ({ kind: p.kind, file: basename(p.file), plain: basename(p.plain) })); });
+        made[r.id] = { files, width, height, seconds, narrated: spoke, video: v.id, look: r.look, at: new Date().toISOString(), ...(check ? { check } : {}), ...(Object.keys(scores).length ? { scores } : {}), ...(Object.keys(pics).length ? { thumbs: pics } : {}) };
         writeFileSync(manifest, `${JSON.stringify(made, null, 2)}\n`);
         log(`${r.id}: ✓ ${Object.values(files).join(', ')}`);
         progress.done(r.id);

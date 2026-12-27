@@ -20,6 +20,8 @@ import type { Capture } from './capture';
 import { blank, copy, crossfade, drawRegion, overlay } from './compose';
 import { createGifWriter, paletteOf } from './gif';
 import type { Image } from './image';
+import { appColor, blankImage, momentsOf, readable, regionOf, sameLook, THUMB_ZOOM, thumbLayout } from './thumbs';
+import type { Moment, Thumb, ThumbOptions } from './thumbs';
 import { createLayers, DEFAULT_BACKGROUND } from './layers';
 import type { CardOptions, Layers } from './layers';
 import { layoutOf } from './layout';
@@ -116,6 +118,9 @@ export interface RenderOptions {
   captionsAt?: 'top' | 'bottom';
   /** A still at the first click: true writes <out>.png beside the first output, or give a path. */
   poster?: boolean | string;
+  /** Thumbnails to choose from, beside each MP4: <out>.thumb-result.jpg, -start and -main (with the title), and the same
+   *  three with -plain (without it). See ThumbOptions. */
+  thumbs?: boolean | ThumbOptions;
   /** A 1.5 s card before the guide: true (the trace's title and avatar), a title, or { title, sub }. */
   titleCard?: boolean | string | CardOptions;
   /** A 2 s card after it: true ("Done"), a title, or { title, sub, url, logo }. */
@@ -153,7 +158,7 @@ export interface RenderOptions {
 }
 
 /** What finish() takes besides the capture: the composing options, with the cards resolved. */
-export type FinishOptions = Pick<RenderOptions, 'cuts' | 'timeline' | 'frame' | 'background' | 'camera' | 'captions' | 'captionsAt' | 'poster' | 'canvas' | 'fill' | 'watermark' | 'score'> & {
+export type FinishOptions = Pick<RenderOptions, 'cuts' | 'timeline' | 'frame' | 'background' | 'camera' | 'captions' | 'captionsAt' | 'poster' | 'thumbs' | 'canvas' | 'fill' | 'watermark' | 'score'> & {
   cards?: { title?: CardOptions; end?: CardOptions };
   /** Check frames with this AI (the steps give it context). */
   qa?: { ai: Ai; title?: string; steps: Array<{ n: number; type: string; say?: string }> };
@@ -165,6 +170,8 @@ export type FinishOptions = Pick<RenderOptions, 'cuts' | 'timeline' | 'frame' | 
 
 export interface RenderOutput {
   file: string; format: OutFormat; width: number; height: number; fps: number; frames: number; bytes: number; durationMs: number;
+  /** With thumbs: its thumbnails, the one to use first first. */
+  thumbs?: Thumb[];
   /** An MP4's scorecard: what code measured on it (score.ts). */
   score?: Scorecard;
 }
@@ -292,10 +299,12 @@ export async function render(o: RenderOptions): Promise<RenderResult> {
     }
     narration = { lines, ...(o.voiceStrict ? { strict: true } : {}), ...(o.voiceOut ? { out: o.voiceOut } : {}) };
   }
-  const { qa: _qa, voice: _v, script: _s, ...rest } = o;
+  const { qa: _qa, voice: _v, script: _s, thumbs, ...rest } = o;
+  const words = title?.title ?? t.meta?.title;
   const r = await finish(cap, outs, {
     ...rest,
     cards: { ...(title ? { title } : {}), ...(end ? { end } : {}) },
+    ...(thumbs ? { thumbs: { ...(words ? { title: words } : {}), ...(thumbs === true ? {} : thumbs) } } : {}),
     ...(o.qa ? { qa: { ai: o.ai!, title: t.meta?.title, steps } } : {}),
     ...(described?.chapters.length ? { chapterNames: described.chapters } : {}),
     ...(narration ? { narration } : {}),
@@ -404,12 +413,26 @@ export async function finish(cap: Capture, outs: Array<OutSpec & { format: OutFo
   const titleMs = o.cards?.title ? TITLE_MS : 0;
   const endMs = o.cards?.end ? END_MS : 0;
   const full: Rect = { x: 0, y: 0, w: srcW, h: srcH };
-  const needLayers = frameStyle !== 'none' || canvases.some(Boolean) || !!mark || (burn && (cues.length > 0 || plain.cues.length > 0)) || !!o.cards?.title || !!o.cards?.end || cards.length > 0;
+  const needLayers = frameStyle !== 'none' || canvases.some(Boolean) || !!mark || (burn && (cues.length > 0 || plain.cues.length > 0)) || !!o.cards?.title || !!o.cards?.end || cards.length > 0 || !!o.thumbs;
 
   const browser = needLayers ? await chromium.launch() : null;
   let layers: Layers | null = null;
   const outputs: RenderOutput[] = [];
   const qaFrames: QaFrame[] = [];
+  /** The moments, found once for every output, and the words and colour. */
+  let moments: { all: Moment[]; title: { text: string; color: string; ink: string } } | null = null;
+  const thumbMoments = (t: ThumbOptions) => {
+    const small = new Map<number, Image>();
+    const at = (i: number) => { if (!small.has(i)) small.set(i, resize(source(i), 160, Math.max(2, Math.round((srcH * 160) / srcW)))); return small.get(i)!; };
+    const found = momentsOf(frames, cap.events, {
+      from: start, to: end, scale, ...(t.first ? { first: t.first } : {}), blank: (i) => blankImage(at(i)),
+      ...(narr ? { spokenMs: new Map([...narr.lines].map(([i, l]) => [i, msOf(l.audio)])) } : {}),
+    });
+    const all: Moment[] = [];
+    for (const m of found) if (!all.some((x) => x.kind === m.kind || x.frame === m.frame || sameLook(at(x.frame), at(m.frame)))) all.push(m);
+    const look = readable(t.color ?? appColor(all.map((m) => source(m.frame))));
+    return { all, title: { text: (t.title ?? o.cards?.title?.title ?? 'How to').trim(), ...look } };
+  };
   let poster: string | undefined;
   let wav: string | undefined;
   const tmp = narr ? mkdtempSync(join(tmpdir(), 'tar-voice-')) : null;
@@ -524,6 +547,23 @@ export async function finish(cap: Capture, outs: Array<OutSpec & { format: OutFo
           }),
         }).catch((e) => { warnings.push(`${out.file}: not measured (${(e as Error).message})`); return undefined; }) : undefined;
         outputs.push({ file: out.file, format: 'mp4', width: layout.width, height: layout.height, fps, frames: total, bytes: readFileSync(out.file).length, durationMs: Math.round((total * 1000) / fps), ...(score ? { score } : {}) });
+      }
+
+      if (o.thumbs && out.format === 'mp4') {
+        moments ??= thumbMoments(o.thumbs === true ? {} : o.thumbs);
+        const l = thumbLayout(layout.width, layout.height);
+        const list: Thumb[] = [];
+        for (const m of moments.all) {
+          const file = `${base(out.file)}.thumb-${m.kind}.jpg`;
+          const plain = `${base(out.file)}.thumb-${m.kind}-plain.jpg`;
+          const common = { png: frames[m.frame].png, page: { width: srcW, height: srcH } };
+          const zoom = l.width > l.height || srcW > srcH ? THUMB_ZOOM : 1; // a phone's page is close already
+          writeFileSync(file, await layers!.thumb(l, { ...common, region: regionOf(srcW, srcH, l.screen.w / l.screen.h, m.at, zoom), title: moments.title }));
+          writeFileSync(plain, await layers!.thumb(l, { ...common, region: regionOf(srcW, srcH, l.width / l.height, m.at) }));
+          list.push({ kind: m.kind, file, plain });
+        }
+        const last = outputs[outputs.length - 1];
+        if (list.length) last.thumbs = list;
       }
 
       if (n === 0 && o.poster) {

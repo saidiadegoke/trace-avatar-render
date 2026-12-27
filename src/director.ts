@@ -370,6 +370,8 @@ export interface DirectOptions {
   voiceScript?: string | { lines: Array<{ n: number; text: string }> };
   /** Write <scenes>: each scene's caption, spoken line and length (JSON). */
   scenesFile?: string;
+  /** Thumbnails beside each MP4 (see RenderOptions.thumbs). */
+  thumbs?: FinishOptions['thumbs'];
   headless?: boolean;
   launchArgs?: string[];
   /** Kept after the script ends (ms, default 800). */
@@ -689,6 +691,7 @@ export async function direct(o: DirectOptions): Promise<DirectResult> {
   }
   if (refused.length) throw new Error(`${id}: it needs paying, which is switched off for filming: refused ${refused[0]}`);
   for (const x of o.out) mkdirSync(dirname(x.file), { recursive: true });
+  if (o.thumbs) f.thumbs = o.thumbs;
   // The poster sits beside the first output, as the VTT does.
   if (f.poster === true) f.poster = o.out[0].file.replace(/\.[^./]+$/, '.png');
   const r = await finish(cap, o.out, f);

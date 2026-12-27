@@ -92,6 +92,15 @@ describe.runIf(!!findFfmpeg())('campaign make (Chromium)', () => {
     expect(made['ad-save--product']).toMatchObject({ files: { 'mp4@1:1': 'ad-save--product-1x1.mp4', poster: 'ad-save--product-1x1.png', vtt: 'ad-save--product-1x1.vtt' }, narrated: true });
     expect(made['gif-save--product']).toMatchObject({ files: { gif: 'gif-save--product.gif' }, narrated: false, width: 320 });
     for (const m of Object.values(made) as Array<{ files: Record<string, string> }>) for (const f of Object.values(m.files)) expect(existsSync(join(c.out, f)), f).toBe(true);
+    // Thumbnails: each shape its own, with the title and without, the result first; a GIF has none.
+    type Pic = { kind: string; file: string; plain: string };
+    const size = (f: string) => { const b = readFileSync(join(c.out, f)); let i = 2; while (b[i + 1] < 0xc0 || b[i + 1] > 0xc2) i += 2 + b.readUInt16BE(i + 2); return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)]; };
+    const intro = made['intro--product'].thumbs as Record<string, Pic[]>;
+    expect(intro['mp4@16:9'][0]).toEqual({ kind: 'result', file: 'intro--product-16x9.thumb-result.jpg', plain: 'intro--product-16x9.thumb-result-plain.jpg' });
+    for (const t of intro['mp4@16:9']) expect([size(t.file), size(t.plain)]).toEqual([[1280, 720], [1280, 720]]);
+    for (const t of intro['mp4@1:1']) expect([size(t.file), size(t.plain)]).toEqual([[1080, 1080], [1080, 1080]]);
+    expect(made['ad-save--product'].thumbs['mp4@1:1'].length).toBeGreaterThan(0);
+    expect(made['gif-save--product'].thumbs).toBeUndefined();
     // Narrated, the captions say what is spoken; the card says its own line.
     const scenes = JSON.parse(readFileSync(join(c.out, 'ad-save--product.scenes.json'), 'utf8'));
     expect(scenes.map((s: { caption: string }) => s.caption)).toEqual(['Save in one click.', 'Click Save.', 'And read the notes.']);

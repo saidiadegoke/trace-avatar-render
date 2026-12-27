@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.15
+
+- **Thumbnails** (`thumbs`, `--thumbs`; always on for a campaign's MP4s): up to three moments of each MP4 to choose from,
+  each with the title on the app's own colour (`<out>.thumb-result.jpg`, `-start`, `-main`) and without it (`-plain`), at
+  1280×720, 1080×1080 or 1080×1920. Taken from the recorded pages, so no camera move, window or caption is in them, and
+  what was blurred while filming stays blurred. `made.json` lists them under `thumbs`; the poster is unchanged.
+
 ## 0.2.14
 
 - **`--voice gateway` speaks with `gemini-3.8-flash-tts`** (was `gemini-2.5-flash-preview-tts`, which Google shuts down

@@ -60,6 +60,8 @@ export const USAGE = `Usage: trace-avatar-render <trace.json> --url <page> --out
   --captions <burn|vtt|both>  burn the steps' words in, write <out>.vtt + <out>.chapters.vtt, or both
   --captions-at <top|bottom>  where burned-in captions sit (default bottom; top when the app's own UI is low)
   --poster [file]         a PNG at the first click (default <out>.png)
+  --thumbs                three thumbnails to choose from beside each MP4 (<out>.thumb-result.jpg, -start, -main):
+                          the title on the app's own colour; -plain without the title
   --title-card [title]    a 1.5 s card first (default: the trace's title)
   --end-card [title]      a 2 s card last (default: "Done")
   --canvas <shape>        compose onto 9:16 (1080x1920), 4:5, 1:1, 16:9 or WxH: the app between safe margins on the
@@ -141,7 +143,7 @@ export function parse(argv: string[]): Parsed {
       'blur-text': { type: 'string', multiple: true }, 'blur-patterns': { type: 'boolean' }, 'blur-names': { type: 'boolean' }, 'blur-kinds': { type: 'string' }, 'blur-strength': { type: 'string' },
       'allow-stall': { type: 'boolean' }, navigate: { type: 'boolean' }, security: { type: 'string' }, value: { type: 'string', multiple: true }, player: { type: 'string' }, timeline: { type: 'string' },
       timeout: { type: 'string' }, headed: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
-      frame: { type: 'string' }, background: { type: 'string' }, camera: { type: 'boolean' }, zoom: { type: 'string' },
+      frame: { type: 'string' }, background: { type: 'string' }, camera: { type: 'boolean' }, thumbs: { type: 'boolean' }, zoom: { type: 'string' },
       captions: { type: 'string' }, 'captions-at': { type: 'string' }, ai: { type: 'string' }, 'ai-vision': { type: 'string' }, alt: { type: 'boolean' },
       voice: { type: 'string' }, script: { type: 'string' }, 'voice-out': { type: 'string' }, 'voice-strict': { type: 'boolean' }, 'no-voice-cache': { type: 'boolean' },
       repair: { type: 'boolean' }, 'repair-vision': { type: 'boolean' }, report: { type: 'string' },
@@ -248,6 +250,7 @@ export function parse(argv: string[]): Parsed {
       ...(captions ? { captions } : {}),
       ...(captionsAt ? { captionsAt: captionsAt as 'top' | 'bottom' } : {}),
       ...(extra.poster !== undefined ? { poster: extra.poster } : {}),
+      ...(values.thumbs ? { thumbs: true } : {}),
       ...(extra.title !== undefined ? { titleCard: extra.title } : {}),
       ...(extra.end !== undefined ? { endCard: extra.end } : {}),
       ...(values.canvas !== undefined ? { canvas: values.canvas } : {}),
@@ -321,7 +324,7 @@ export async function main(argv: string[], io = { log: console.log, error: conso
     const r = await render(p.options);
     for (const o of r.outputs) io.log(`${o.file}  ${o.width}×${o.height}  ${o.fps} fps  ${(r.durationMs / 1000).toFixed(1)} s  ${(o.bytes / 1024).toFixed(0)} KB`);
     if (r.rawMs > r.durationMs + 50) io.log(`cut ${((r.rawMs - r.durationMs) / 1000).toFixed(1)} s of waiting`);
-    for (const f of [r.poster, r.vtt, r.chapters, r.alt]) if (f) io.log(f);
+    for (const f of [r.poster, r.vtt, r.chapters, r.alt, ...r.outputs.flatMap((x) => (x.thumbs ?? []).flatMap((t) => [t.file, t.plain]))]) if (f) io.log(f);
     if (r.narration) {
       io.log(`narration: ${r.narration.lines.length} line${r.narration.lines.length === 1 ? '' : 's'}${r.narration.holdMs ? `, the video holds ${(r.narration.holdMs / 1000).toFixed(1)} s for them` : ''}  ${r.narration.text}`);
       if (r.narration.wav) io.log(r.narration.wav);
