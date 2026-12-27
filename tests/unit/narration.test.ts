@@ -142,11 +142,15 @@ describe('voices', () => {
     const v = geminiVoice({ url: 'https://gw/v1/gemini/', key: 'aik', bearer: true, voice: 'Puck', headers: { 'x-ai-feature': 'trace-avatar-voice' }, fetch: f as unknown as typeof fetch });
     expect(await v('Click Save')).toEqual({ pcm: new Int16Array([5, -5, 7]), sampleRate: 24000 });
     const [url, init] = f.mock.calls[0];
-    expect(url).toBe('https://gw/v1/gemini/models/gemini-2.5-flash-preview-tts:generateContent');
+    expect(url).toBe('https://gw/v1/gemini/models/gemini-3.8-flash-tts:generateContent');
     expect(init!.headers).toMatchObject({ authorization: 'Bearer aik', 'x-ai-feature': 'trace-avatar-voice' });
     const body = JSON.parse(String(init!.body));
     expect(body.contents[0].parts[0].text).toBe('Click Save');
     expect(body.generationConfig).toEqual({ responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } } });
+    // From 3.8 on the answer is a WAV file: read as one, its header never played as a click.
+    const file = Buffer.from(toWav(new Int16Array([5, -5, 7]), 24000)).toString('base64');
+    const w = geminiVoice({ url: 'https://g', key: 'k', fetch: (async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/wav', data: file } }] } }] }))) as unknown as typeof fetch });
+    expect(await w('Click Save')).toEqual({ pcm: new Int16Array([5, -5, 7]), sampleRate: 24000 });
     const none = geminiVoice({ url: 'https://g', key: 'k', fetch: (async () => new Response(JSON.stringify({ candidates: [] }))) as unknown as typeof fetch });
     await expect(none('x')).rejects.toThrow('without audio');
   });
@@ -175,7 +179,7 @@ describe('voices', () => {
   it('voiceOf: gateway (Gemini) from the environment; openai; a .js file; anything else is a mistake', async () => {
     const f = vi.fn(async (_u: string, _i?: RequestInit) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { data: 'AQA=' } }] } }] })));
     await (await voiceOf('gateway', { AI_GATEWAY_URL: 'https://gw', AI_GATEWAY_KEY: 'k' }, { cacheDir: null, fetch: f as unknown as typeof fetch }))('x');
-    expect(f.mock.calls[0][0]).toBe('https://gw/v1/gemini/models/gemini-2.5-flash-preview-tts:generateContent');
+    expect(f.mock.calls[0][0]).toBe('https://gw/v1/gemini/models/gemini-3.8-flash-tts:generateContent');
     await (await voiceOf('gateway:gemini/gemini-2.5-pro-preview-tts:Charon', { AI_GATEWAY_URL: 'https://gw', AI_GATEWAY_KEY: 'k' }, { cacheDir: null, fetch: f as unknown as typeof fetch }))('x');
     expect(f.mock.calls[1][0]).toContain('gemini-2.5-pro-preview-tts:generateContent');
     expect(JSON.parse(String(f.mock.calls[1][1]!.body)).generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName).toBe('Charon');

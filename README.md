@@ -143,7 +143,7 @@ trace-avatar-render apply invoice.trace.json invoice.repair.json --accept 1,2 --
 
 | | |
 |---|---|
-| `--voice <voice>` | `gateway`: Gemini speech through an AI gateway (`AI_GATEWAY_URL`, `AI_GATEWAY_KEY`; `gateway:gemini/<model>:<voice>`, default `gemini-2.5-flash-preview-tts`, Kore). DeepSeek would go first, but it has no speech API. `openai:<model>[:<voice>]`: `/audio/speech` at `OPENAI_BASE_URL` (OpenAI, or a local server such as Kokoro). `say[:<voice>]`: macOS, offline and free. Or `./voice.js`, whose default export is `(text) => ({ pcm: Int16Array, sampleRate })` |
+| `--voice <voice>` | `gateway`: Gemini speech through an AI gateway (`AI_GATEWAY_URL`, `AI_GATEWAY_KEY`; `gateway:gemini/<model>:<voice>`, default `gemini-3.8-flash-tts`, Kore). DeepSeek would go first, but it has no speech API. `openai:<model>[:<voice>]`: `/audio/speech` at `OPENAI_BASE_URL` (OpenAI, or a local server such as Kokoro). `say[:<voice>]`: macOS, offline and free. Or `./voice.js`, whose default export is `(text) => ({ pcm: Int16Array, sampleRate })` |
 | `--script <file.json>` | the spoken lines, `{ "lines": [{ "n": 1, "text": "…" }] }`; by default each step's caption is spoken. An empty line silences a step |
 | `--voice-out <file.wav>` | also write the narration track |
 | `--voice-strict` | fail when a line needs the video to hold longer than 8 s (otherwise a warning) |

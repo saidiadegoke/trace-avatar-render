@@ -3,7 +3,7 @@
  *
  *   --voice gateway[:gemini[/<model>][:<voice>]]   our AI gateway (AI_GATEWAY_URL, AI_GATEWAY_KEY). DeepSeek goes
  *                                                   first wherever it offers a feature, but has no speech API, so
- *                                                   this is Gemini (default gemini-2.5-flash-preview-tts, Kore)
+ *                                                   this is Gemini (default gemini-3.8-flash-tts, Kore)
  *   --voice openai:<model>[:<voice>]                /audio/speech at OPENAI_BASE_URL (OpenAI, or any compatible
  *                                                   local server); OPENAI_API_KEY
  *   --voice say[:<voice>]                           macOS `say`, offline
@@ -24,7 +24,7 @@ import type { Pcm } from './audio';
 /** Speak one line. */
 export type Voice = (text: string) => Promise<Pcm>;
 
-export const GEMINI_TTS = { model: 'gemini-2.5-flash-preview-tts', voice: 'Kore' };
+export const GEMINI_TTS = { model: 'gemini-3.8-flash-tts', voice: 'Kore' };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -47,7 +47,7 @@ async function post(f: typeof fetch, url: string, headers: Record<string, string
   }
 }
 
-/** Gemini speech (generateContent with audio out): 24 kHz 16-bit PCM, base64. */
+/** Gemini speech (generateContent with audio out), base64: a WAV file from 3.8 on, bare 24 kHz 16-bit PCM before it. */
 export function geminiVoice(o: { url: string; key: string; model?: string; voice?: string; bearer?: boolean; headers?: Record<string, string>; fetch?: typeof fetch }): Voice {
   const model = o.model ?? GEMINI_TTS.model;
   return async (text) => {
@@ -63,7 +63,9 @@ export function geminiVoice(o: { url: string; key: string; model?: string; voice
     if (!data) throw new Error(`${model} answered without audio`);
     const mime = part?.inlineData?.mimeType ?? part?.inline_data?.mime_type ?? '';
     const rate = Number(/rate=(\d+)/.exec(mime)?.[1] ?? 24000);
-    return { pcm: fromS16le(new Uint8Array(Buffer.from(data, 'base64'))), sampleRate: rate };
+    const audio = new Uint8Array(Buffer.from(data, 'base64'));
+    if (String.fromCharCode(...audio.subarray(0, 4)) === 'RIFF') return fromWav(audio);
+    return { pcm: fromS16le(audio), sampleRate: rate };
   };
 }
 

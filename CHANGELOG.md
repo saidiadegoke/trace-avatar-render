@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.14
+
+- **`--voice gateway` speaks with `gemini-3.8-flash-tts`** (was `gemini-2.5-flash-preview-tts`, which Google shuts down
+  from 30 January 2027). Same voice name (Kore); the reading differs a little. Its answers are WAV files, read as such.
+  Cached lines are kept by voice, so a re-render speaks its lines once more.
+
 ## 0.2.13
 
 - **Filming starts on a finished page.** Before anything is recorded, `capture` waits for something to see, no requests
